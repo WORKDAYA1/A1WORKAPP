@@ -1,1 +1,162 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#131519">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Рабочий помощник</title>
+<link rel="preconnect" href="https://esm.sh" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@19.3.1/es2022/react.mjs",
+    "react/jsx-runtime": "https://esm.sh/react@19.3.1/es2022/jsx-runtime.mjs",
+    "react-dom/client": "https://esm.sh/react-dom@19.3.1/X-ZHNjaGVkdWxlckAwLjI4LjA/es2022/client.mjs"
+  }
+}
+</script>
+<script defer src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.29.0/babel.min.js"></script>
+
+<style>
+  /* Попытка скрыть водяной знак конструктора */
+body > div:last-child {
+  display: none !important;
+}
+:root {
+  --bg: #0b1020;
+  --card: #141a2e;
+  --line: #232b45;
+  --text: #e8ecf6;
+  --muted: #93a0bd;
+  --accent: #61dafb;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+  touch-action: manipulation;
+  -ms-touch-action: manipulation;
+}
+#root {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.loading { text-align: center; color: var(--muted); padding: 32px 16px; font-size: 14px; }
+#failed {
+  display: none;
+  max-width: 640px;
+  margin: 0 auto 12px;
+  background: #3a1520;
+  border: 1px solid #7a2a3a;
+  color: #ffc2cc;
+  border-radius: 12px;
+  padding: 12px;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+input, textarea, select {
+  -webkit-user-select: text;
+  user-select: text;
+}
+</style>
+</head>
+<body>
+<div id="failed"></div>
+<div id="root"><div class="loading">Загрузка React…</div></div>
+
+<script>
+/* --- блокировка pinch-zoom и мультитач-жестов --- */
+(function () {
+  function preventMulti(e) {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }
+  function preventGesture(e) { e.preventDefault(); }
+
+  document.addEventListener('touchstart', preventMulti, { passive: false });
+  document.addEventListener('touchmove', preventMulti, { passive: false });
+  document.addEventListener('gesturestart', preventGesture, { passive: false });
+  document.addEventListener('gesturechange', preventGesture, { passive: false });
+  document.addEventListener('gestureend', preventGesture, { passive: false });
+
+  /* двойной тап тоже запрещаем */
+  let lastTouch = 0;
+  document.addEventListener('touchend', function (e) {
+    const now = Date.now();
+    if (now - lastTouch <= 300) e.preventDefault();
+    lastTouch = now;
+  }, { passive: false });
+})();
+</script>
+
+<script>
+const TEXT = {
+  failed: 'Не удалось запустить. Проверьте подключение к интернету и снова откройте приложение.',
+  noMain: 'Файл App.jsx не найден в файлах проекта.'
+};
+
+function fail(message) {
+  const root = document.getElementById('root');
+  if (root) root.innerHTML = '';
+  const box = document.getElementById('failed');
+  box.style.display = 'block';
+  box.textContent = message;
+}
+
+async function run() {
+  let source;
+  try {
+    const res = await fetch('assets/App.jsx', { cache: 'no-store' });
+    if (!res.ok) throw new Error(String(res.status));
+    source = await res.text();
+    window.__htmltoapkRunnerOk = true;
+  } catch (e) {
+    fail(TEXT.noMain);
+    return;
+  }
+  try {
+    const js = Babel.transform(source, {
+      presets: [
+        ['react', { runtime: 'automatic', importSource: 'react' }],
+        ['typescript', { allExtensions: true, isTSX: true }]
+      ],
+      filename: 'App.jsx'
+    }).code;
+    const url = URL.createObjectURL(new Blob([js], { type: 'text/javascript' }));
+    let mod;
+    try {
+      mod = await import(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    const root = document.getElementById('root');
+    if (mod && typeof mod.default === 'function') {
+      const React = (await import('react')).default;
+      const { createRoot } = await import('react-dom/client');
+      createRoot(root).render(React.createElement(mod.default));
+    }
+  } catch (e) {
+    fail(String(e && e.message ? e.message : e));
+  }
+}
+
+function boot() {
+  window.__htmltoapkRunnerBooted = true;
+  if (typeof Babel === 'object') run(); else fail(TEXT.failed);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();
+</script>
+</body>
+</html>
