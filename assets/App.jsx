@@ -2615,6 +2615,50 @@ function Settings({
 }) {
   const [sub, setSub] = useState(null);
 
+  /* ----- проверка обновлений ----- */
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [updateError, setUpdateError] = useState('');
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [updateStage, setUpdateStage] = useState('choice');
+
+  const checkUpdate = async () => {
+    setUpdateChecking(true);
+    setUpdateError('');
+    setUpdateInfo(null);
+    try {
+      const res = await fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (typeof data.version !== 'number') throw new Error('Нет поля version');
+      if (!data.url) throw new Error('Нет поля url');
+      setUpdateInfo(data);
+    } catch (e) {
+      setUpdateError(String(e && e.message ? e.message : e));
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
+
+  const openUpdateDialog = () => { setUpdateStage('choice'); setUpdateOpen(true); };
+  const closeUpdateDialog = () => { setUpdateOpen(false); setUpdateStage('choice'); };
+
+  const startDownload = () => {
+    if (!updateInfo) return;
+    const url = updateInfo.url;
+    setUpdateStage('downloading');
+    if (hasAndroidAPI()) {
+      try { window.location.href = url; } catch {}
+    } else {
+      try { window.open(url, '_blank'); } catch {}
+    }
+    if (showToast) showToast('Загрузка пошла — проверьте шторку уведомлений');
+  };
+
+  const openDownloads = () => {
+    if (showToast) showToast('Откройте «Файлы» → «Загрузки» и нажмите A1 WORK.apk');
+  };
+
   /* ----- бэкап ----- */
   const [backups, setBackups] = useState([]);
 
@@ -2749,7 +2793,48 @@ function Settings({
     <div style={styles.page}>
       <h1 style={{ ...styles.title, color: themeStyle.text }}>Настройки</h1>
 
-      
+      {/* --- ОБНОВЛЕНИЕ --- */}
+      <div style={{ ...themeStyle.counterCard, marginBottom: 12 }}>
+        <strong style={{ color: themeStyle.text }}>🔄 Обновление</strong>
+        <p style={{ color: themeStyle.muted, fontSize: 12, marginTop: 6 }}>
+          Текущая версия: <strong style={{ color: themeStyle.text }}>{CURRENT_VERSION}</strong>
+        </p>
+
+        <button
+          type="button"
+          style={{ ...styles.addBtn, marginTop: 10, width: '100%', backgroundColor: themeStyle.accent, color: themeStyle.accentText }}
+          onClick={checkUpdate}
+          disabled={updateChecking}
+        >
+          {updateChecking ? '⏳ Проверка…' : '📥 Проверить обновление'}
+        </button>
+
+        {updateError && (
+          <p style={{ color: '#ff5555', fontSize: 12, marginTop: 8, wordBreak: 'break-word' }}>Ошибка: {updateError}</p>
+        )}
+
+        {updateInfo && (
+          <div style={{ marginTop: 10 }}>
+            {Number(updateInfo.version) > CURRENT_VERSION ? (
+              <>
+                <p style={{ color: '#4ade80', fontSize: 13, fontWeight: 600, margin: 0 }}>
+                  🎉 Доступна версия {updateInfo.version}
+                </p>
+                <button
+                  type="button"
+                  style={{ ...styles.addBtn, marginTop: 8, width: '100%', backgroundColor: '#2e7d32', color: '#fff' }}
+                  onClick={openUpdateDialog}
+                >
+                  ⬇ Обновить
+                </button>
+              </>
+            ) : (
+              <p style={{ color: themeStyle.muted, fontSize: 13, margin: 0 }}>✅ У вас последняя версия</p>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* --- СИНХРОНИЗАЦИЯ --- */}
       <div style={{ ...themeStyle.counterCard, marginBottom: 12 }}>
         <strong style={{ color: themeStyle.text }}>☁️ Синхронизация</strong>
@@ -2867,6 +2952,74 @@ function Settings({
         🔒 Безопасность
         <div style={{ color: themeStyle.muted, fontSize: 12, fontWeight: 400, marginTop: 4 }}>PIN-код и вход по отпечатку</div>
       </button>
+
+      {updateOpen && updateInfo && (
+        <div style={styles.fullscreenBackdrop}>
+          <div style={{ ...styles.fullscreenCard, backgroundColor: themeStyle.cardBg, borderColor: themeStyle.border }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderBottom: `1px solid ${themeStyle.border}` }}>
+              <strong style={{ color: themeStyle.text, fontSize: 15, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                Обновление до версии {updateInfo.version}
+              </strong>
+              <button type="button" style={{ ...styles.addBtn, backgroundColor: themeStyle.accent, color: themeStyle.accentText, marginLeft: 6, padding: '6px 10px', fontSize: 13 }} onClick={closeUpdateDialog}>
+                Закрыть
+              </button>
+            </div>
+
+            {updateStage === 'choice' && (
+              <div style={{ flex: 1, padding: 20, overflowY: 'auto' }}>
+                <p style={{ color: themeStyle.text, fontSize: 14, marginTop: 0 }}>
+                  Скачать обновление APK:
+                </p>
+
+                <button type="button" style={{ ...styles.addBtn, marginTop: 12, width: '100%', backgroundColor: themeStyle.accent, color: themeStyle.accentText, fontSize: 15, padding: '14px 16px' }} onClick={startDownload}>
+                  📥 Скачать APK
+                </button>
+                <p style={{ color: themeStyle.muted, fontSize: 12, marginTop: 6, marginBottom: 0 }}>
+                  Файл сохранится как A1 WORK.apk. После старта проверьте шторку уведомлений.
+                </p>
+
+                <button type="button" style={{ ...styles.addBtn, marginTop: 14, width: '100%', backgroundColor: themeStyle.btnBg, color: themeStyle.text, fontSize: 14, padding: '12px 16px' }} onClick={() => nativeOpenExternal(updateInfo.url)}>
+                  ↗ Открыть ссылку в браузере
+                </button>
+              </div>
+            )}
+
+            {updateStage === 'downloading' && (
+              <div style={{ flex: 1, padding: 20, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ fontSize: 42, textAlign: 'center', marginTop: 10 }}>📥</div>
+                <h2 style={{ color: themeStyle.text, fontSize: 18, textAlign: 'center', marginTop: 10, marginBottom: 6 }}>
+                  Загрузка запущена
+                </h2>
+                <p style={{ color: themeStyle.text, fontSize: 14, textAlign: 'center', marginTop: 0 }}>
+                  Опустите <strong>шторку уведомлений</strong> и нажмите на уведомление о загрузке — откроется установщик APK.
+                </p>
+                <p style={{ color: themeStyle.muted, fontSize: 12, textAlign: 'center' }}>
+                  Если уведомление пропало — откройте «Файлы» → «Загрузки» и нажмите на файл <strong>A1 WORK.apk</strong>.
+                </p>
+
+                <button type="button" style={{ ...styles.addBtn, marginTop: 16, width: '100%', backgroundColor: themeStyle.accent, color: themeStyle.accentText, fontSize: 15, padding: '14px 16px' }} onClick={startDownload}>
+                  ⬇ Скачать ещё раз
+                </button>
+
+                <button type="button" style={{ ...styles.addBtn, marginTop: 10, width: '100%', backgroundColor: themeStyle.btnBg, color: themeStyle.text, fontSize: 14, padding: '12px 16px' }} onClick={openDownloads}>
+                  📂 Открыть загрузки
+                </button>
+
+                <button type="button" style={{ ...styles.addBtn, marginTop: 10, width: '100%', backgroundColor: themeStyle.btnBg, color: themeStyle.text, fontSize: 14, padding: '12px 16px' }} onClick={closeUpdateDialog}>
+                  Готово
+                </button>
+
+                <p style={{ color: themeStyle.muted, fontSize: 11, textAlign: 'center', marginTop: 16, wordBreak: 'break-all' }}>
+                  Ссылка: {updateInfo.url}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /* ============================================================
    СТИЛИ И ТЕМЫ
