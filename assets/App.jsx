@@ -2615,50 +2615,6 @@ function Settings({
 }) {
   const [sub, setSub] = useState(null);
 
-  /* ----- проверка обновлений ----- */
-  const [updateChecking, setUpdateChecking] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState(null);
-  const [updateError, setUpdateError] = useState('');
-  const [updateOpen, setUpdateOpen] = useState(false);
-  const [updateStage, setUpdateStage] = useState('choice');
-
-  const checkUpdate = async () => {
-    setUpdateChecking(true);
-    setUpdateError('');
-    setUpdateInfo(null);
-    try {
-      const res = await fetch(VERSION_URL + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      if (typeof data.version !== 'number') throw new Error('Нет поля version');
-      if (!data.url) throw new Error('Нет поля url');
-      setUpdateInfo(data);
-    } catch (e) {
-      setUpdateError(String(e && e.message ? e.message : e));
-    } finally {
-      setUpdateChecking(false);
-    }
-  };
-
-  const openUpdateDialog = () => { setUpdateStage('choice'); setUpdateOpen(true); };
-  const closeUpdateDialog = () => { setUpdateOpen(false); setUpdateStage('choice'); };
-
-  const startDownload = () => {
-    if (!updateInfo) return;
-    const url = updateInfo.url;
-    setUpdateStage('downloading');
-    if (hasAndroidAPI()) {
-      try { window.location.href = url; } catch {}
-    } else {
-      try { window.open(url, '_blank'); } catch {}
-    }
-    if (showToast) showToast('Загрузка пошла — проверьте шторку уведомлений');
-  };
-
-  const openDownloads = () => {
-    if (showToast) showToast('Откройте «Файлы» → «Загрузки» и нажмите A1 WORK.apk');
-  };
-
   /* ----- бэкап ----- */
   const [backups, setBackups] = useState([]);
 
