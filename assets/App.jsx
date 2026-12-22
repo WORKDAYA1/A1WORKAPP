@@ -5,7 +5,7 @@ const SUPABASE_ANON_KEY = 'sb_publishable_pgUT4H0wC4YhGkwnkvHb4w_acJCXOKo';
 
 const CURRENT_VERSION = 16;
 const VERSION_URL = 'https://raw.githubusercontent.com/WORKDAYA1/A1WORKAPP/main/version.json';
-const RELEASE_URL = 'https://github.com/WORKDAYA1/A1WORKAPP/releases/download/a1/A1WORK.apk';
+const RELEASE_URL = 'https://github.com/WORKDAYA1/A1WORKAPP/releases/download/a1/A1WORKv16.apk';
 
 /* ============================================================
    ШИФРОВАНИЕ СИНХРОНИЗАЦИИ (AES-GCM + PBKDF2)
