@@ -2,8 +2,13 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 
 const SUPABASE_URL = 'https://vcbpdriijuxltbjvyqgq.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_pgUT4H0wC4YhGkwnkvHb4w_acJCXOKo';
+
+const CURRENT_VERSION = 16;
+const VERSION_URL = 'https://raw.githubusercontent.com/WORKDAYA1/A1WORKAPP/main/version.json';
+const RELEASE_URL = 'https://github.com/WORKDAYA1/A1WORKAPP/releases/download/a1/A1WORK.apk';
+
 /* ============================================================
-   ШИФРОВАНИЕ ДЛЯ СИНХРОНИЗАЦИИ (AES-GCM + PBKDF2)
+   ШИФРОВАНИЕ СИНХРОНИЗАЦИИ (AES-GCM + PBKDF2)
 ============================================================ */
 async function deriveKey(pin, saltHex) {
   const enc = new TextEncoder();
@@ -55,18 +60,17 @@ async function decryptWithPin(box, pin) {
   const text = new TextDecoder().decode(plain);
   return JSON.parse(text);
 }
-//ВЕРСИЯ ПРОГИ
-const CURRENT_VERSION = 13;
-const VERSION_URL = 'https://raw.githubusercontent.com/blogertemka-droid/a1beta/main/version.json';
-const RELEASE_URL = 'https://github.com/blogertemka-droid/a1beta/releases/download/a1/A1.WORK.apk';
 
+/* ============================================================
+   УТИЛИТЫ
+============================================================ */
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const daysLeftInMonth = () => {
   const now = new Date();
   const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   return last - now.getDate() + 1;
 };
-const monthKey = (d = new Date()) => `d.getFullYear()-{String(d.getMonth() + 1).padStart(2, '0')}`;
+const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const fmt = (x) => Number(x).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const safeDateStr = (dt) => {
   try { const d = new Date(dt); if (isNaN(d.getTime())) return '—'; return d.toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }); } catch { return '—'; }
@@ -104,18 +108,12 @@ const hoursBetween = (start, end) => {
   return mins / 60;
 };
 
-/* ============================================================
-   БЕЗОПАСНАЯ ЗАПИСЬ localStorage
-============================================================ */
 let storageWarned = false;
 const safeSet = (key, value, onWarn) => {
   try { localStorage.setItem(key, value); return true; }
   catch (e) { if (!storageWarned) { storageWarned = true; if (onWarn) onWarn(key); } return false; }
 };
 
-/* ============================================================
-   МИГРАЦИЯ
-============================================================ */
 const DATA_VERSION = 3;
 const migrate = () => {
   const v = Number(localStorage.getItem('dataVersion') || 0);
@@ -151,13 +149,11 @@ const A = {
   locationListeners: [],
   screenListeners: [],
   installed: false,
-
   install() {
     if (this.installed || typeof window === 'undefined') return;
     this.installed = true;
     window.onAndroidEvent = (event, data) => {
       const ev = String(event || '');
-      try { console.log('AndroidEvent:', ev, data); } catch {}
       const queue = this.pending.get(ev);
       if (queue && queue.length > 0) {
         const first = queue.shift();
@@ -170,7 +166,6 @@ const A = {
       if (ev.toLowerCase().includes('screen') || ev === 'screenCaptured') this.screenListeners.forEach((fn) => { try { fn(ev, data); } catch {} });
     };
   },
-
   waitForAny(events, timeoutMs = 60000) {
     const evList = Array.isArray(events) ? events : [events];
     return new Promise((resolve) => {
@@ -347,6 +342,9 @@ const nativeGetLocation = async () => {
 const nativeStartSensor = (type = 'accelerometer', rid = 'acc1') => A.call('startSensor', type, rid) !== null;
 const nativeStopAllSensors = () => A.call('stopAllSensors') !== null;
 
+/* ============================================================
+   ХУК ПЕРЕТАСКИВАНИЯ / ТЕМА / ERROR BOUNDARY
+============================================================ */
 function useDragSort(items, setItems, delay = 400) {
   const [dragIndex, setDragIndex] = useState(null);
   const [overIndex, setOverIndex] = useState(null);
@@ -450,33 +448,33 @@ function App() {
     if (nativeNotificationsEnabled) ok = nativeNotify(title, body);
     if (vibrationEnabled) nativeVibrate(200);
     if (!ok) { try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') { new Notification(title || '', { body: body || '' }); ok = true; } } catch {} }
-    if (!ok) showToast(`⏰ title{body ? ' — ' + body : ''}`);
+    if (!ok) showToast(`⏰ ${title}${body ? ' — ' + body : ''}`);
   }, [notificationsEnabled, onlyReminders, vibrationEnabled, nativeNotificationsEnabled, showToast]);
 
+  /* ----- PIN ----- */
   const [pin, setPin] = useState(() => localStorage.getItem('pin') || '');
-const [pinInput, setPinInput] = useState('');
-const [pinNew, setPinNew] = useState('');
-const [pinConfirm, setPinConfirm] = useState('');
-const [pinOk, setPinOk] = useState(() => !!localStorage.getItem('pin'));
-const [bioBusy, setBioBusy] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinNew, setPinNew] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinOk, setPinOk] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
+  const hasPin = !!pin;
 
-const hasPin = !!pin;
+  const checkPin = () => {
+    if (pinInput === pin) { setPinOk(true); setPinInput(''); }
+    else { setPinInput(''); showToast('Неверный PIN'); }
+  };
 
-const checkPin = () => {
-  if (pinInput === pin) { setPinOk(true); setPinInput(''); }
-  else { setPinInput(''); showToast('Неверный PIN'); }
-};
-
-const createPin = () => {
-  if (!/^\d{4}$/.test(pinNew)) { showToast('PIN должен быть из 4 цифр'); return; }
-  if (pinNew !== pinConfirm) { showToast('PIN-коды не совпадают'); return; }
-  try { localStorage.setItem('pin', pinNew); } catch {}
-  setPin(pinNew);
-  setPinNew('');
-  setPinConfirm('');
-  setPinOk(true);
-  showToast('PIN установлен');
-};
+  const createPin = () => {
+    if (!/^\d{4}$/.test(pinNew)) { showToast('PIN должен быть из 4 цифр'); return; }
+    if (pinNew !== pinConfirm) { showToast('PIN-коды не совпадают'); return; }
+    try { localStorage.setItem('pin', pinNew); } catch {}
+    setPin(pinNew);
+    setPinNew('');
+    setPinConfirm('');
+    setPinOk(true);
+    showToast('PIN установлен');
+  };
 
   const bioAutoShown = useRef(false);
   const loginBiometric = async () => {
@@ -485,16 +483,11 @@ const createPin = () => {
     try { const ok = await nativeBiometricAuthenticate('Вход в приложение'); if (ok) { setPinOk(true); setPinInput(''); } else showToast('Биометрия не подтверждена'); } finally { setBioBusy(false); }
   };
   useEffect(() => {
-    if (pinOk || !biometricEnabled || !biometricAvailable || bioAutoShown.current) return;
+    if (pinOk || !hasPin || !biometricEnabled || !biometricAvailable || bioAutoShown.current) return;
     bioAutoShown.current = true;
     const t = setTimeout(() => { loginBiometric(); }, 400);
     return () => clearTimeout(t);
-  }, [pinOk, biometricEnabled, biometricAvailable]);
-  useEffect(() => {
-    const onVis = () => { if (document.hidden) bioAutoShown.current = false; else if (!pinOk && biometricEnabled && biometricAvailable) { bioAutoShown.current = true; loginBiometric(); } };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, [pinOk, biometricEnabled, biometricAvailable]);
+  }, [pinOk, hasPin, biometricEnabled, biometricAvailable]);
 
   const { theme, setTheme, effective } = useTheme();
   const [storageError, setStorageError] = useState(false);
@@ -522,100 +515,102 @@ const createPin = () => {
   const [syncStatus, setSyncStatus] = useState('');
 
   const syncAll = useCallback(async (mode) => {
-  if (!syncId) { setSyncStatus('Введите код синхронизации'); return; }
+    if (!syncId) { setSyncStatus('Введите код синхронизации'); return; }
+    const pinVal = localStorage.getItem('pin') || '';
+    if (!pinVal) { setSyncStatus('Сначала установите PIN в Безопасности'); return; }
+    setSyncStatus(mode === 'push' ? 'Шифрование и отправка…' : 'Загрузка и расшифровка…');
+    try {
+      if (mode === 'push') {
+        const hasData = (counters && counters.length > 0)
+          || (reminders && reminders.length > 0)
+          || (checklist && checklist.length > 0)
+          || (history && Object.keys(history).length > 0)
+          || (extraShifts && Object.keys(extraShifts).length > 0)
+          || !!localStorage.getItem('memoSections')
+          || !!localStorage.getItem('memoNotes')
+          || !!localStorage.getItem('shiftSchedule')
+          || !!localStorage.getItem('scheduleItems');
+        if (!hasData) { setSyncStatus('Нет данных для отправки'); return; }
 
-  const pinVal = localStorage.getItem('pin') || '';
-  if (!pinVal) {
-    setSyncStatus('Сначала установите PIN в Безопасности');
-    return;
-  }
+        let passwordsVault = null;
+        try { passwordsVault = await nativeSecureLoad('passwords_vault_v1', { title: 'Синхронизация паролей' }); } catch {}
 
-  setSyncStatus(mode === 'push' ? 'Шифрование и отправка…' : 'Загрузка и расшифровка…');
-  try {
-    if (mode === 'push') {
-      const hasData = (counters && counters.length > 0)
-        || (reminders && reminders.length > 0)
-        || (checklist && checklist.length > 0)
-        || (history && Object.keys(history).length > 0)
-        || (extraShifts && Object.keys(extraShifts).length > 0)
-        || !!localStorage.getItem('memoSections')
-        || !!localStorage.getItem('memoNotes')
-        || !!localStorage.getItem('shiftSchedule');
+        const plain = {
+          counters, history, monthArchive, extraShifts, menuOrder,
+          reminders, checklist,
+          lastMonth,
+          salary: localStorage.getItem('salary'),
+          norm: localStorage.getItem('norm'),
+          memoSections: localStorage.getItem('memoSections'),
+          memoNotes: localStorage.getItem('memoNotes'),
+          shiftSchedule: localStorage.getItem('shiftSchedule'),
+          scheduleItems: localStorage.getItem('scheduleItems'),
+          shiftStartTime: localStorage.getItem('shiftStartTime'),
+          shiftDurationMin: localStorage.getItem('shiftDurationMin'),
+          shiftStartedAt: localStorage.getItem('shiftStartedAt'),
+          theme,
+          passwordsVault,
+        };
 
-      if (!hasData) {
-        setSyncStatus('Нет данных для отправки');
-        return;
-      }
-
-      const plain = {
-        counters, history, monthArchive, extraShifts, menuOrder,
-        reminders, checklist,
-        lastMonth,
-        salary: localStorage.getItem('salary'),
-        norm: localStorage.getItem('norm'),
-        memoSections: localStorage.getItem('memoSections'),
-        memoNotes: localStorage.getItem('memoNotes'),
-        shiftSchedule: localStorage.getItem('shiftSchedule'),
-        scheduleItems: localStorage.getItem('scheduleItems'),
-      };
-
-      const box = await encryptWithPin(plain, pinVal);
-
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/sync_state`, {
-        method: 'POST',
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates',
-        },
-        body: JSON.stringify({ id: syncId, data: { encrypted: box }, updated_at: new Date().toISOString() }),
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      setSyncStatus('✅ Зашифровано и отправлено');
-    } else {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/sync_state?id=eq.${encodeURIComponent(syncId)}&select=data`, {
-        headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const arr = await res.json();
-      if (!arr || !arr[0] || !arr[0].data) { setSyncStatus('В облаке пусто'); return; }
-      const raw = arr[0].data;
-
-      let d = null;
-      if (raw.encrypted && raw.encrypted.ct) {
-        try {
-          d = await decryptWithPin(raw.encrypted, pinVal);
-        } catch {
-          setSyncStatus('❌ Неверный PIN — данные не расшифрованы');
+        const box = await encryptWithPin(plain, pinVal);
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/sync_state`, {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates',
+          },
+          body: JSON.stringify({ id: syncId, data: { encrypted: box }, updated_at: new Date().toISOString() }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        setSyncStatus('✅ Зашифровано и отправлено');
+      } else {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/sync_state?id=eq.${encodeURIComponent(syncId)}&select=data`, {
+          headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const arr = await res.json();
+        if (!arr || !arr[0] || !arr[0].data) { setSyncStatus('В облаке пусто'); return; }
+        const raw = arr[0].data;
+        let d = null;
+        if (raw.encrypted && raw.encrypted.ct) {
+          try { d = await decryptWithPin(raw.encrypted, pinVal); }
+          catch { setSyncStatus('❌ Неверный PIN — данные не расшифрованы'); return; }
+        } else {
+          setSyncStatus('В облаке старые данные — переотправьте с PIN');
           return;
         }
-      } else {
-  setSyncStatus('В облаке старые незашифрованные данные — переотправьте с PIN');
-  return;
-}
 
-      if (d.counters) localStorage.setItem('counters', JSON.stringify(d.counters));
-      if (d.history) localStorage.setItem('history', JSON.stringify(d.history));
-      if (d.monthArchive) localStorage.setItem('monthArchive', JSON.stringify(d.monthArchive));
-      if (d.extraShifts) localStorage.setItem('extraShifts', JSON.stringify(d.extraShifts));
-      if (d.menuOrder) localStorage.setItem('menuOrder', JSON.stringify(d.menuOrder));
-      if (d.reminders) localStorage.setItem('reminders', JSON.stringify(d.reminders));
-      if (d.checklist) localStorage.setItem('checklist', JSON.stringify(d.checklist));
-      if (d.lastMonth) localStorage.setItem('lastMonth', d.lastMonth);
-      if (d.salary) localStorage.setItem('salary', String(d.salary));
-      if (d.norm) localStorage.setItem('norm', String(d.norm));
-      if (d.memoSections) localStorage.setItem('memoSections', typeof d.memoSections === 'string' ? d.memoSections : JSON.stringify(d.memoSections));
-      if (d.memoNotes) localStorage.setItem('memoNotes', typeof d.memoNotes === 'string' ? d.memoNotes : JSON.stringify(d.memoNotes));
-      if (d.shiftSchedule) localStorage.setItem('shiftSchedule', typeof d.shiftSchedule === 'string' ? d.shiftSchedule : JSON.stringify(d.shiftSchedule));
-      if (d.scheduleItems) localStorage.setItem('scheduleItems', typeof d.scheduleItems === 'string' ? d.scheduleItems : JSON.stringify(d.scheduleItems));
-      setSyncStatus('✅ Загружено и расшифровано');
-      setTimeout(() => { try { window.location.reload(); } catch {} }, 400);
+        if (d.counters) localStorage.setItem('counters', JSON.stringify(d.counters));
+        if (d.history) localStorage.setItem('history', JSON.stringify(d.history));
+        if (d.monthArchive) localStorage.setItem('monthArchive', JSON.stringify(d.monthArchive));
+        if (d.extraShifts) localStorage.setItem('extraShifts', JSON.stringify(d.extraShifts));
+        if (d.menuOrder) localStorage.setItem('menuOrder', JSON.stringify(d.menuOrder));
+        if (d.reminders) localStorage.setItem('reminders', JSON.stringify(d.reminders));
+        if (d.checklist) localStorage.setItem('checklist', JSON.stringify(d.checklist));
+        if (d.lastMonth) localStorage.setItem('lastMonth', d.lastMonth);
+        if (d.salary) localStorage.setItem('salary', String(d.salary));
+        if (d.norm) localStorage.setItem('norm', String(d.norm));
+        if (d.memoSections) localStorage.setItem('memoSections', typeof d.memoSections === 'string' ? d.memoSections : JSON.stringify(d.memoSections));
+        if (d.memoNotes) localStorage.setItem('memoNotes', typeof d.memoNotes === 'string' ? d.memoNotes : JSON.stringify(d.memoNotes));
+        if (d.shiftSchedule) localStorage.setItem('shiftSchedule', typeof d.shiftSchedule === 'string' ? d.shiftSchedule : JSON.stringify(d.shiftSchedule));
+        if (d.scheduleItems) localStorage.setItem('scheduleItems', typeof d.scheduleItems === 'string' ? d.scheduleItems : JSON.stringify(d.scheduleItems));
+        if (d.shiftStartTime) localStorage.setItem('shiftStartTime', d.shiftStartTime);
+        if (d.shiftDurationMin) localStorage.setItem('shiftDurationMin', String(d.shiftDurationMin));
+        if (d.shiftStartedAt) localStorage.setItem('shiftStartedAt', String(d.shiftStartedAt));
+        if (d.theme) localStorage.setItem('theme', d.theme);
+        if (d.passwordsVault) {
+          try { await nativeSecureStore('passwords_vault_v1', d.passwordsVault, { requireBiometric: false, title: 'Синхронизация паролей' }); } catch {}
+        }
+
+        setSyncStatus('✅ Загружено и расшифровано');
+        setTimeout(() => { try { window.location.reload(); } catch {} }, 500);
+      }
+    } catch (e) {
+      setSyncStatus('Ошибка: ' + String(e && e.message ? e.message : e));
     }
-  } catch (e) {
-    setSyncStatus('Ошибка: ' + String(e && e.message ? e.message : e));
-  }
-}, [syncId, counters, history, monthArchive, extraShifts, menuOrder, reminders, checklist, lastMonth]);
+  }, [syncId, counters, history, monthArchive, extraShifts, menuOrder, reminders, checklist, lastMonth, theme]);
 
   useEffect(() => { migrate(); }, []);
   useEffect(() => { const t = setTimeout(() => safeSet('counters', JSON.stringify(counters), onStorageWarn), 150); return () => clearTimeout(t); }, [counters]);
@@ -630,7 +625,6 @@ const createPin = () => {
     const t = setTimeout(() => { safeSet('shiftStartTime', shiftStartTime, onStorageWarn); safeSet('shiftDurationMin', String(shiftDurationMin), onStorageWarn); safeSet('shiftStartedAt', String(shiftStartedAt), onStorageWarn); }, 150);
     return () => clearTimeout(t);
   }, [shiftStartTime, shiftDurationMin, shiftStartedAt]);
-
 
   useEffect(() => {
     const cur = monthKey();
@@ -649,7 +643,7 @@ const createPin = () => {
       if (due.length > 0) {
         const dueIds = new Set(due.map((r) => r.id));
         setReminders((prev) => prev.map((r) => (dueIds.has(r.id) ? { ...r, notified: true } : r)));
-        due.forEach((r) => notify('Напоминание', `r.title{r.description ? '\n' + r.description : ''}`, 'reminder'));
+        due.forEach((r) => notify('Напоминание', r.title + (r.description ? '\n' + r.description : ''), 'reminder'));
       }
     };
     check(); const iv = setInterval(check, 20000); return () => clearInterval(iv);
@@ -741,48 +735,25 @@ const createPin = () => {
       {toast && (<div style={{ position: 'fixed', bottom: 92, left: '50%', transform: 'translateX(-50%)', zIndex: 3000, backgroundColor: 'rgba(0,0,0,0.85)', color: '#fff', padding: '10px 16px', borderRadius: 12, fontSize: 14, fontWeight: 600, maxWidth: '85%', textAlign: 'center', pointerEvents: 'none' }}>{toast}</div>)}
 
       {!pinOk && (
-  <div style={{ position: 'fixed', inset: 0, zIndex: 1000, backgroundColor: themeStyle.bg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-    {!hasPin ? (
-      <>
-        <h2 style={{ color: themeStyle.text, marginBottom: 8 }}>Создайте PIN-код</h2>
-        <p style={{ color: themeStyle.muted, fontSize: 13, marginBottom: 16, textAlign: 'center' }}>
-          Он понадобится для входа и для расшифровки синхронизации.
-        </p>
-        <input
-          type="password" inputMode="numeric" maxLength={4}
-          value={pinNew}
-          onChange={(e) => setPinNew(e.target.value.replace(/\D/g, ''))}
-          placeholder="PIN"
-          style={{ ...styles.input, width: 160, textAlign: 'center', fontSize: 24, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }}
-        />
-        <input
-          type="password" inputMode="numeric" maxLength={4}
-          value={pinConfirm}
-          onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ''))}
-          placeholder="Повторите PIN"
-          style={{ ...styles.input, width: 160, textAlign: 'center', fontSize: 24, marginTop: 10, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }}
-        />
-        <button type="button" style={{ ...styles.addBtn, marginTop: 12, backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={createPin}>Создать PIN</button>
-      </>
-    ) : (
-      <>
-        <h2 style={{ color: themeStyle.text, marginBottom: 16 }}>Введите PIN</h2>
-        <input
-          type="password" inputMode="numeric" maxLength={4}
-          value={pinInput}
-          onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
-          style={{ ...styles.input, width: 160, textAlign: 'center', fontSize: 24, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }}
-        />
-        <button type="button" style={{ ...styles.addBtn, marginTop: 12, backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={checkPin}>Войти</button>
-        {biometricEnabled && biometricAvailable && (
-          <button type="button" disabled={bioBusy} style={{ ...styles.addBtn, marginTop: 10, backgroundColor: themeStyle.cardBg, color: themeStyle.text, border: `1px solid ${themeStyle.border}` }} onClick={loginBiometric}>
-            {bioBusy ? '⏳ Ожидание…' : '👆 Войти по отпечатку'}
-          </button>
-        )}
-      </>
-    )}
-  </div>
-)}
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1000, backgroundColor: themeStyle.bg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          {!hasPin ? (
+            <>
+              <h2 style={{ color: themeStyle.text, marginBottom: 8 }}>Создайте PIN-код</h2>
+              <p style={{ color: themeStyle.muted, fontSize: 13, marginBottom: 16, textAlign: 'center' }}>Он понадобится для входа и расшифровки синхронизации.</p>
+              <input type="password" inputMode="numeric" maxLength={4} value={pinNew} onChange={(e) => setPinNew(e.target.value.replace(/\D/g, ''))} placeholder="PIN" style={{ ...styles.input, width: 160, textAlign: 'center', fontSize: 24, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }} />
+              <input type="password" inputMode="numeric" maxLength={4} value={pinConfirm} onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ''))} placeholder="Повторите PIN" style={{ ...styles.input, width: 160, textAlign: 'center', fontSize: 24, marginTop: 10, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }} />
+              <button type="button" style={{ ...styles.addBtn, marginTop: 12, backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={createPin}>Создать PIN</button>
+            </>
+          ) : (
+            <>
+              <h2 style={{ color: themeStyle.text, marginBottom: 16 }}>Введите PIN</h2>
+              <input type="password" inputMode="numeric" maxLength={4} value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))} style={{ ...styles.input, width: 160, textAlign: 'center', fontSize: 24, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }} />
+              <button type="button" style={{ ...styles.addBtn, marginTop: 12, backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={checkPin}>Войти</button>
+              {biometricEnabled && biometricAvailable && (<button type="button" disabled={bioBusy} style={{ ...styles.addBtn, marginTop: 10, backgroundColor: themeStyle.cardBg, color: themeStyle.text, border: `1px solid ${themeStyle.border}` }} onClick={loginBiometric}>{bioBusy ? '⏳ Ожидание…' : '👆 Войти по отпечатку'}</button>)}
+            </>
+          )}
+        </div>
+      )}
 
       <AppHeader themeStyle={themeStyle} />
 
@@ -794,7 +765,7 @@ const createPin = () => {
         {screen === 'home' && inner === 'reminders' && (<Reminders onBack={() => setInner(null)} reminders={reminders} setReminders={setReminders} checklist={checklist} setChecklist={setChecklist} themeStyle={themeStyle} showToast={showToast} notificationsEnabled={notificationsEnabled} onlyReminders={onlyReminders} />)}
         {screen === 'home' && inner === 'shiftTimer' && (<ShiftTimer onBack={() => setInner(null)} themeStyle={themeStyle} shiftStartTime={shiftStartTime} setShiftStartTime={setShiftStartTime} shiftDurationMin={shiftDurationMin} setShiftDurationMin={setShiftDurationMin} shiftStartedAt={shiftStartedAt} setShiftStartedAt={setShiftStartedAt} counters={counters} history={history} />)}
         {screen === 'home' && inner === 'schedule' && (<ScheduleScreen onBack={() => setInner(null)} themeStyle={themeStyle} showToast={showToast} />)}
-        {screen === 'home' && inner === 'memo' && (<MemoScreen onBack={() => setInner(null)} themeStyle={themeStyle} showToast={showToast} />)}
+        {screen === 'home' && inner === 'memo' && (<MemoScreen onBack={() => setInner(null)} themeStyle={themeStyle} showToast={showToast} pin={pin} biometricEnabled={biometricEnabled} biometricAvailable={biometricAvailable} />)}
         {screen === 'home' && inner === 'passwords' && (<PasswordsScreen onBack={() => setInner(null)} themeStyle={themeStyle} showToast={showToast} biometricEnabled={biometricEnabled} pin={pin} />)}
         {screen === 'stats' && !statsSub && (<StatsScreen history={history} monthArchive={monthArchive} counters={counters} extraShifts={extraShifts} themeStyle={themeStyle} onOpenSub={(sub) => setStatsSub(sub)} />)}
         {screen === 'stats' && statsSub === 'extra' && (<StatsExtraPage extraShifts={extraShifts} history={history} counters={counters} themeStyle={themeStyle} onBack={() => setStatsSub(null)} />)}
@@ -931,7 +902,7 @@ function HomeScreen({ setInner, menuOrder, setMenuOrder, themeStyle }) {
 /* ============================================================
    ПАМЯТКА
 ============================================================ */
-function MemoScreen({ onBack, themeStyle, showToast }) {
+function MemoScreen({ onBack, themeStyle, showToast, pin, biometricEnabled, biometricAvailable }) {
   const [sections, setSections] = useState(() => { try { return JSON.parse(localStorage.getItem('memoSections') || '[]'); } catch { return []; } });
   const [notes, setNotes] = useState(() => { try { return JSON.parse(localStorage.getItem('memoNotes') || '{}'); } catch { return {}; } });
 
@@ -954,14 +925,46 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
   const [preview, setPreview] = useState(null);
   const [busyAttach, setBusyAttach] = useState(false);
 
+  /* ----- PIN-модалка для разблокировки раздела ----- */
+  const [pinPrompt, setPinPrompt] = useState(null); // { section, onOk }
+  const [pinPromptValue, setPinPromptValue] = useState('');
+
   useEffect(() => { const t = setTimeout(() => { try { localStorage.setItem('memoSections', JSON.stringify(sections)); } catch {} }, 150); return () => clearTimeout(t); }, [sections]);
   useEffect(() => { const t = setTimeout(() => { try { localStorage.setItem('memoNotes', JSON.stringify(notes)); } catch {} }, 150); return () => clearTimeout(t); }, [notes]);
 
+  /* Проверка доступа к защищённому разделу:
+     сначала биометрия (если включена и доступна), затем PIN.
+     Если ни того, ни другого — отказ. */
   const unlockSection = async (sec) => {
     if (!sec.locked) return true;
-    const ok = await nativeBiometricAuthenticate(`Открыть «${sec.title}»`);
-    if (!ok) { showToast && showToast('Биометрия не подтверждена'); return false; }
-    return true;
+
+    if (biometricEnabled && biometricAvailable) {
+      const ok = await nativeBiometricAuthenticate(`Открыть «${sec.title}»`);
+      if (ok) return true;
+    }
+
+    if (!pin) {
+      showToast && showToast('PIN не задан — раздел недоступен');
+      return false;
+    }
+
+    return await new Promise((resolve) => {
+      setPinPromptValue('');
+      setPinPrompt({ section: sec, onOk: () => { setPinPrompt(null); resolve(true); }, onCancel: () => { setPinPrompt(null); resolve(false); } });
+    });
+  };
+
+  const submitPinPrompt = () => {
+    if (!pinPrompt) return;
+    if (pinPromptValue === pin) {
+      const cb = pinPrompt.onOk;
+      setPinPrompt(null);
+      setPinPromptValue('');
+      cb && cb();
+    } else {
+      showToast && showToast('Неверный PIN');
+      setPinPromptValue('');
+    }
   };
 
   const openSectionHandler = async (s) => {
@@ -1012,7 +1015,7 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
     if (item.base64) {
       if (item.base64.indexOf('data:') === 0) return item.base64;
       const mime = item.mime || (item.name && /\.(jpg|jpeg)$/i.test(item.name) ? 'image/jpeg' : item.name && /\.png$/i.test(item.name) ? 'image/png' : 'image/jpeg');
-      return `data:mime;base64,{item.base64}`;
+      return `data:${mime};base64,${item.base64}`;
     }
     return item.uri || item.path || null;
   };
@@ -1096,7 +1099,7 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
       const isImg = mime.indexOf('image/') === 0;
       const isPdf = mime.indexOf('pdf') >= 0 || (item.name && /\.pdf$/i.test(item.name));
       if (isImg) {
-        setPreview({ url: `data:mime;base64,{item.base64}`, name: item.name || 'photo', isImage: true });
+        setPreview({ url: `data:${mime};base64,${item.base64}`, name: item.name || 'photo', isImage: true });
         return;
       }
       if (isPdf) {
@@ -1111,7 +1114,7 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
         }
         return;
       }
-      setPreview({ url: `data:mime;base64,{item.base64}`, name: item.name || 'file', isImage: false });
+      setPreview({ url: `data:${mime};base64,${item.base64}`, name: item.name || 'file', isImage: false });
       return;
     }
     showToast && showToast('Файл недоступен');
@@ -1120,6 +1123,28 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
   const filteredSections = query.trim()
     ? sections.filter((s) => s.title.toLowerCase().includes(query.trim().toLowerCase()))
     : sections;
+
+  /* ----- PIN-модалка (отдельно, чтобы показывалась на любом экране Памятки) ----- */
+  const pinPromptModal = pinPrompt ? (
+    <div style={styles.modalBackdrop}>
+      <div style={{ ...styles.modalCard, maxWidth: 340, backgroundColor: themeStyle.cardBg, borderColor: themeStyle.border }}>
+        <strong style={{ color: themeStyle.text, fontSize: 16 }}>🔒 {pinPrompt.section.title}</strong>
+        <p style={{ color: themeStyle.muted, fontSize: 13, marginTop: 6 }}>Введите PIN для открытия раздела.</p>
+        <input
+          type="password" inputMode="numeric" maxLength={4} autoFocus
+          value={pinPromptValue}
+          onChange={(e) => setPinPromptValue(e.target.value.replace(/\D/g, ''))}
+          placeholder="PIN"
+          style={{ ...styles.input, marginTop: 10, textAlign: 'center', fontSize: 22, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }}
+          onKeyDown={(e) => { if (e.key === 'Enter') submitPinPrompt(); }}
+        />
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button type="button" style={{ ...styles.addBtn, flex: 1, backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={submitPinPrompt}>Открыть</button>
+          <button type="button" style={{ ...styles.addBtn, flex: 1, backgroundColor: themeStyle.btnBg, color: themeStyle.text }} onClick={() => { setPinPrompt(null); setPinPromptValue(''); pinPrompt.onCancel && pinPrompt.onCancel(); }}>Отмена</button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   if (openSection) {
     const section = sections.find((s) => s.id === openSection);
@@ -1177,7 +1202,7 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
                 {n.geo && (
                   <div style={{ marginTop: 6, fontSize: 12, color: themeStyle.muted }}>
                     📍 {n.geo.lat.toFixed(5)}, {n.geo.lng.toFixed(5)}
-                    <button type="button" style={{ ...styles.addBtn, marginLeft: 8, padding: '4px 8px', fontSize: 12, backgroundColor: themeStyle.btnBg, color: themeStyle.text }} onClick={() => setPreview({ url: `https://maps.google.com/?q=n.geo.lat,{n.geo.lng}`, name: 'Карта', isLink: true })}>Карта</button>
+                    <button type="button" style={{ ...styles.addBtn, marginLeft: 8, padding: '4px 8px', fontSize: 12, backgroundColor: themeStyle.btnBg, color: themeStyle.text }} onClick={() => setPreview({ url: `https://maps.google.com/?q=${n.geo.lat},${n.geo.lng}`, name: 'Карта', isLink: true })}>Карта</button>
                   </div>
                 )}
               </div>
@@ -1236,6 +1261,8 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
             </div>
           </div>
         )}
+
+        {pinPromptModal}
       </div>
     );
   }
@@ -1276,7 +1303,7 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
             <input style={{ ...styles.input, marginTop: 10, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }} placeholder="Название раздела" value={newSectionTitle} onChange={(e) => setNewSectionTitle(e.target.value)} />
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, color: themeStyle.text, fontSize: 13 }}>
               <input type="checkbox" checked={newSectionLocked} onChange={(e) => setNewSectionLocked(e.target.checked)} />
-              🔒 Защитить биометрией
+              🔒 Защитить PIN-кодом / биометрией
             </label>
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
               <button type="button" style={{ ...styles.addBtn, flex: 1, backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={addSection}>Создать</button>
@@ -1285,6 +1312,8 @@ function MemoScreen({ onBack, themeStyle, showToast }) {
           </div>
         </div>
       )}
+
+      {pinPromptModal}
     </div>
   );
 }
@@ -1358,7 +1387,7 @@ function PasswordsScreen({ onBack, themeStyle, showToast, biometricEnabled, pin 
             {pin ? 'Введите PIN или подтвердите биометрией.' : 'PIN не задан — можно открыть пароли без подтверждения.'}
           </p>
           {pin && (
-            <input type="password" inputMode="numeric" maxLength={4} value={pinInput} onChange={(e) => setPinInput(e.target.value)} placeholder="PIN" style={{ ...styles.input, marginTop: 10, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border, textAlign: 'center', fontSize: 22 }} />
+            <input type="password" inputMode="numeric" maxLength={4} value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))} placeholder="PIN" style={{ ...styles.input, marginTop: 10, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border, textAlign: 'center', fontSize: 22 }} />
           )}
           <button type="button" style={{ ...styles.addBtn, marginTop: 10, width: '100%', backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={tryUnlockPin}>
             {pin ? 'Войти по PIN' : 'Открыть пароли'}
@@ -1437,7 +1466,7 @@ function ScheduleScreen({ onBack, themeStyle, showToast }) {
 
   useEffect(() => { const t = setTimeout(() => { try { localStorage.setItem('shiftSchedule', JSON.stringify(schedule)); } catch {} }, 150); return () => clearTimeout(t); }, [schedule]);
 
-  const dateStr = (y, m, d) => `y-{String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const dateStr = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
   const cells = [];
@@ -1479,7 +1508,7 @@ function ScheduleScreen({ onBack, themeStyle, showToast }) {
     setSchedule(next); setShowEdit(false); setSelectedDate(null);
   };
 
-  const monthStr = `year-{String(month + 1).padStart(2, '0')}`;
+  const monthStr = `${year}-${String(month + 1).padStart(2, '0')}`;
   const monthEntries = Object.entries(schedule).filter(([k]) => k.startsWith(monthStr));
   const counts = {}; let totalHours = 0;
   monthEntries.forEach(([, arr]) => { if (!Array.isArray(arr)) return; arr.forEach((s) => { counts[s.type] = (counts[s.type] || 0) + 1; totalHours += hoursBetween(s.start, s.end); }); });
@@ -1699,12 +1728,31 @@ function ShiftTimer({ onBack, themeStyle, shiftStartTime, setShiftStartTime, shi
   const [now, setNow] = useState(Date.now());
   useEffect(() => { if (!shiftStartedAt) return; const iv = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(iv); }, [shiftStartedAt]);
 
+  const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
+  const hhmm = (ms) => {
+    const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return pad2(h) + ':' + pad2(m) + ':' + pad2(s);
+  };
+
   const totalMs = shiftDurationMin * 60 * 1000;
   const elapsedMs = shiftStartedAt ? Math.max(0, now - shiftStartedAt) : 0;
   const remainingMs = Math.max(0, totalMs - elapsedMs);
   const done = shiftStartedAt > 0 && remainingMs === 0;
-  const hhmm = (ms) => { const totalMin = Math.floor(ms / 60000); const s = Math.floor((ms % 60000) / 1000); return `String(Math.floor(totalMin/60)).padStart(2,'0'):{String(totalMin % 60).padStart(2,'0')}:${String(s).padStart(2,'0')}`; };
-  const startShift = () => { setShiftStartedAt(Date.now()); setNow(Date.now()); };
+
+  /* авто-завершение по истечении времени */
+  const autoStopRef = useRef(false);
+  useEffect(() => {
+    if (!shiftStartedAt) { autoStopRef.current = false; return; }
+    if (remainingMs <= 0 && !autoStopRef.current) {
+      autoStopRef.current = true;
+      setShiftStartedAt(0);
+    }
+  }, [remainingMs, shiftStartedAt, setShiftStartedAt]);
+
+  const startShift = () => { autoStopRef.current = false; setShiftStartedAt(Date.now()); setNow(Date.now()); };
   const stopShift = () => { setShiftStartedAt(0); };
 
   const today = todayKey();
@@ -1777,11 +1825,11 @@ function Calculator({ onBack, themeStyle, showToast }) {
   const netMonth = gross - tax - fszn; const premNext = (premCurr / 100) * timePay; const netNext = premNext * K; const total = netMonth + netNext;
 
   const buildText = () =>
-    `Расчёт зарплаты (${MONTH_NAMES[month - 1]} ${year})\n` +
-    `Оклад: ${fmt(salary)}\nНорма часов: ${norm}\nЧасовая ставка: ${fmt(hourly)} руб/ч\nДоп. часы: ${hours}\n` +
-    `Повременная оплата: ${fmt(timePay)}\nСверхурочные: ${fmt(otPay)}\nПремия за прошлый месяц: ${fmt(premSlip)}\n` +
-    `Начислено: ${fmt(gross)}\nНДФЛ 13%: −${fmt(tax)}\nФСЗН 1%: −${fmt(fszn)}\nНа руки за месяц: ${fmt(netMonth)}\n` +
-    `Премия за этот месяц: ${fmt(premNext)}\nПремия на руки: ${fmt(netNext)}\nИтого на руки: ${fmt(total)}`;
+    'Расчёт зарплаты (' + MONTH_NAMES[month - 1] + ' ' + year + ')\n' +
+    'Оклад: ' + fmt(salary) + '\nНорма часов: ' + norm + '\nЧасовая ставка: ' + fmt(hourly) + ' руб/ч\nДоп. часы: ' + hours + '\n' +
+    'Повременная оплата: ' + fmt(timePay) + '\nСверхурочные: ' + fmt(otPay) + '\nПремия за прошлый месяц: ' + fmt(premSlip) + '\n' +
+    'Начислено: ' + fmt(gross) + '\nНДФЛ 13%: −' + fmt(tax) + '\nФСЗН 1%: −' + fmt(fszn) + '\nНа руки за месяц: ' + fmt(netMonth) + '\n' +
+    'Премия за этот месяц: ' + fmt(premNext) + '\nПремия на руки: ' + fmt(netNext) + '\nИтого на руки: ' + fmt(total);
 
   const copyResult = () => { const ok = nativeCopy(buildText()); showToast && showToast(ok ? '📋 Расчёт скопирован' : 'Не удалось скопировать'); };
   const shareResult = () => { const ok = nativeShare(buildText()); if (!ok) { nativeCopy(buildText()); showToast && showToast('Скопировано (share недоступен)'); } };
@@ -1830,13 +1878,13 @@ function Calculator({ onBack, themeStyle, showToast }) {
       </div>
 
       <div style={themeStyle.counterCard}>
-        <Row k="Часовая ставка" v={`${fmt(hourly)} руб/ч`} themeStyle={themeStyle} />
+        <Row k="Часовая ставка" v={fmt(hourly) + ' руб/ч'} themeStyle={themeStyle} />
         <Row k="Повременная оплата (оклад + доп)" v={fmt(timePay)} themeStyle={themeStyle} />
         <Row k="Сверхурочные (вторая ставка)" v={fmt(otPay)} themeStyle={themeStyle} />
         <Row k="Премия за прошлый месяц" v={fmt(premSlip)} themeStyle={themeStyle} />
         <Row k="Начислено" v={fmt(gross)} bold themeStyle={themeStyle} />
-        <Row k="Подоходный 13%" v={`−${fmt(tax)}`} themeStyle={themeStyle} />
-        <Row k="ФСЗН 1%" v={`−${fmt(fszn)}`} themeStyle={themeStyle} />
+        <Row k="Подоходный 13%" v={'−' + fmt(tax)} themeStyle={themeStyle} />
+        <Row k="ФСЗН 1%" v={'−' + fmt(fszn)} themeStyle={themeStyle} />
         <Row k="На руки за месяц" v={fmt(netMonth)} bold themeStyle={themeStyle} />
         <div style={styles.sep} />
         <Row k="Премия за этот месяц" v={fmt(premNext)} themeStyle={themeStyle} />
@@ -1962,7 +2010,7 @@ function Counters({ onBack, counters, setCounters, changeCounter, setCounterValu
             </div>
 
             <div style={themeStyle.progressOuter}>
-              <div style={{ ...styles.progressInner, width: `${pct}%`, backgroundColor: c.color }} />
+              <div style={{ ...styles.progressInner, width: pct + '%', backgroundColor: c.color }} />
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: themeStyle.muted, marginBottom: 8 }}>
@@ -1993,6 +2041,7 @@ function Counters({ onBack, counters, setCounters, changeCounter, setCounterValu
     </div>
   );
 }
+
 /* ============================================================
    ДОПЫ
 ============================================================ */
@@ -2003,7 +2052,7 @@ function ExtraWork({ onBack, extraShifts, setExtraShifts, themeStyle }) {
   const [selectedDay, setSelectedDay] = useState(null);
   const [hours, setHours] = useState('');
 
-  const key = `year-{String(month + 1).padStart(2, '0')}`;
+  const key = `${year}-${String(month + 1).padStart(2, '0')}`;
   const monthData = extraShifts[key] || {};
   const totalHours = Object.values(monthData).reduce((s, h) => s + (Number(h) || 0), 0);
 
@@ -2072,9 +2121,9 @@ function ExtraWork({ onBack, extraShifts, setExtraShifts, themeStyle }) {
       )}
 
       <div style={{ ...themeStyle.counterCard, marginTop: 12 }}>
-        <Row k="Часов за период" v={`${totalHours}`} themeStyle={themeStyle} />
-        <Row k="Примерный доход (2x)" v={`${fmt(gross)} руб.`} themeStyle={themeStyle} />
-        <Row k="На руки (минус 14%)" v={`${fmt(net)} руб.`} bold themeStyle={themeStyle} />
+        <Row k="Часов за период" v={String(totalHours)} themeStyle={themeStyle} />
+        <Row k="Примерный доход (2x)" v={fmt(gross) + ' руб.'} themeStyle={themeStyle} />
+        <Row k="На руки (минус 14%)" v={fmt(net) + ' руб.'} bold themeStyle={themeStyle} />
       </div>
     </div>
   );
@@ -2100,7 +2149,7 @@ function Reminders({ onBack, reminders, setReminders, checklist, setChecklist, t
       const t = new Date(dt).getTime();
       const delay = Math.max(0, t - Date.now());
       if (!isNaN(t)) {
-        nativeScheduleNotification(`rem_${id}`, 'Напоминание', newR.title + (newR.description ? '\n' + newR.description : ''), delay);
+        nativeScheduleNotification('rem_' + id, 'Напоминание', newR.title + (newR.description ? '\n' + newR.description : ''), delay);
       }
     }
 
@@ -2109,7 +2158,7 @@ function Reminders({ onBack, reminders, setReminders, checklist, setChecklist, t
   };
 
   const removeReminder = (id) => {
-    nativeCancelScheduledNotification(`rem_${id}`);
+    nativeCancelScheduledNotification('rem_' + id);
     setReminders(reminders.filter((r) => r.id !== id));
   };
 
@@ -2205,7 +2254,7 @@ function AchievementsScreen({ counters, monthArchive, history, extraShifts, remi
                     {!a.done && a.max > 0 && (<span style={{ color: themeStyle.muted, fontSize: 12 }}>{a.value} / {a.max}</span>)}
                   </div>
                   <div style={{ color: themeStyle.muted, fontSize: 12, marginTop: 2 }}>{a.desc}</div>
-                  {!a.done && a.max > 0 && (<div style={{ ...themeStyle.progressOuter, marginTop: 8, marginBottom: 0 }}><div style={{ ...styles.progressInner, width: `${pct}%`, backgroundColor: themeStyle.accent }} /></div>)}
+                  {!a.done && a.max > 0 && (<div style={{ ...themeStyle.progressOuter, marginTop: 8, marginBottom: 0 }}><div style={{ ...styles.progressInner, width: pct + '%', backgroundColor: themeStyle.accent }} /></div>)}
                 </div>
               );
             })}
@@ -2218,28 +2267,63 @@ function AchievementsScreen({ counters, monthArchive, history, extraShifts, remi
 
 function getAchievements(counters, monthArchive, history, extraShifts, reminders) {
   const list = [];
-  counters.forEach((c) => {
-    const name = (c && c.name) ? String(c.name) : 'Без названия';
-    const goal = (c && Number(c.goal)) ? Number(c.goal) : 1;
-    const val = (c && Number(c.value)) ? Number(c.value) : 0;
-    const vals = Object.entries(history).reduce((acc, [, dayObj]) => { if (!dayObj || dayObj.__manual) return acc; return acc + (Number(dayObj[name]) || 0); }, 0);
+  const safeCounters = Array.isArray(counters) ? counters : [];
+
+  safeCounters.forEach((c) => {
+    if (!c) return;
+    const name = (c.name && String(c.name).trim()) ? String(c.name).trim() : 'Счётчик';
+    const goal = Number(c.goal) > 0 ? Number(c.goal) : 1;
+    const val = Number(c.value) > 0 ? Number(c.value) : 0;
+    const hist = history && typeof history === 'object' ? history : {};
+    const vals = Object.entries(hist).reduce((acc, [, dayObj]) => {
+      if (!dayObj || dayObj.__manual) return acc;
+      return acc + (Number(dayObj[name]) || 0);
+    }, 0);
     const totalForCounter = val + vals;
-    list.push({ id: `cnt-c.id-100`,group:`Счётчик«{name}»`, title: `name:100`,desc:`Выполнено100по«{name}» за всё время`, done: totalForCounter >= 100, value: totalForCounter, max: 100 });
-    list.push({ id: `cnt-c.id-500`,group:`Счётчик«{name}»`, title: `name:500`,desc:`Выполнено500по«{name}» за всё время`, done: totalForCounter >= 500, value: totalForCounter, max: 500 });
-    list.push({ id: `cnt-c.id-goal`,group:`Счётчик«{name}»`, title: `${name}: цель выполнена`, desc: `Достиг цели goalпо«{name}»`, done: val >= goal, value: val, max: goal });
+    const cid = c.id != null ? c.id : name;
+    list.push({ id: 'cnt-' + cid + '-100', group: 'Счётчик «' + name + '»', title: name + ': 100', desc: 'Выполнено 100 по «' + name + '» за всё время', done: totalForCounter >= 100, value: totalForCounter, max: 100 });
+    list.push({ id: 'cnt-' + cid + '-500', group: 'Счётчик «' + name + '»', title: name + ': 500', desc: 'Выполнено 500 по «' + name + '» за всё время', done: totalForCounter >= 500, value: totalForCounter, max: 500 });
+    list.push({ id: 'cnt-' + cid + '-goal', group: 'Счётчик «' + name + '»', title: name + ': цель выполнена', desc: 'Достиг цели ' + goal + ' по «' + name + '»', done: val >= goal, value: val, max: goal });
   });
 
-  const daysActive = Object.keys(history).filter((k) => { const day = history[k]; if (!day || day.__manual) return false; return Object.entries(day).some(([n, v]) => n !== '__manual' && v > 0); }).length;
+  const hist = history && typeof history === 'object' ? history : {};
+  const daysActive = Object.keys(hist).filter((k) => {
+    const day = hist[k];
+    if (!day || day.__manual) return false;
+    return Object.entries(day).some(([n, v]) => n !== '__manual' && Number(v) > 0);
+  }).length;
 
   let maxDay = 0;
-  Object.values(history).forEach((day) => { if (!day || day.__manual) return; const sum = Object.entries(day).reduce((s, [k, v]) => (k === '__manual' ? s : s + (Number(v) || 0)), 0); if (sum > maxDay) maxDay = sum; });
+  Object.values(hist).forEach((day) => {
+    if (!day || day.__manual) return;
+    const sum = Object.entries(day).reduce((s, [k, v]) => (k === '__manual' ? s : s + (Number(v) || 0)), 0);
+    if (sum > maxDay) maxDay = sum;
+  });
 
-  const extraHoursTotal = Object.values(extraShifts).reduce((sum, m) => { if (!m || typeof m !== 'object') return sum; return sum + Object.values(m).reduce((s, h) => s + (Number(h) || 0), 0); }, 0);
-  const hasReminders = reminders.length > 0;
+  const ex = extraShifts && typeof extraShifts === 'object' ? extraShifts : {};
+  const extraHoursTotal = Object.values(ex).reduce((sum, m) => {
+    if (!m || typeof m !== 'object') return sum;
+    return sum + Object.values(m).reduce((s, h) => s + (Number(h) || 0), 0);
+  }, 0);
+  const rem = Array.isArray(reminders) ? reminders : [];
+  const hasReminders = rem.length > 0;
 
-  const dates = Object.keys(history).filter((k) => { const day = history[k]; if (!day || day.__manual) return false; return Object.entries(day).some(([n, v]) => n !== '__manual' && v > 0); }).sort();
+  const dates = Object.keys(hist).filter((k) => {
+    const day = hist[k];
+    if (!day || day.__manual) return false;
+    return Object.entries(day).some(([n, v]) => n !== '__manual' && Number(v) > 0);
+  }).sort();
   let bestStreak = 0, curStreak = 0, prevDate = null;
-  dates.forEach((d) => { const cur = new Date(d); if (isNaN(cur.getTime())) return; if (prevDate) { const diff = (cur - prevDate) / (1000 * 60 * 60 * 24); if (diff === 1) curStreak++; else curStreak = 1; } else curStreak = 1; if (curStreak > bestStreak) bestStreak = curStreak; prevDate = cur; });
+  dates.forEach((d) => {
+    const cur = new Date(d);
+    if (isNaN(cur.getTime())) return;
+    if (prevDate) {
+      const diff = (cur - prevDate) / (1000 * 60 * 60 * 24);
+      if (diff === 1) curStreak++; else curStreak = 1;
+    } else curStreak = 1;
+    if (curStreak > bestStreak) bestStreak = curStreak;
+    prevDate = cur;
+  });
 
   list.push(
     { id: 'days7', group: 'Серии и активность', title: '7 активных дней', desc: 'Активность в 7 разных днях', done: daysActive >= 7, value: daysActive, max: 7 },
@@ -2254,7 +2338,7 @@ function getAchievements(counters, monthArchive, history, extraShifts, reminders
     { id: 'extra40', group: 'Допы', title: '40 часов допов', desc: 'Суммарно 40 часов подработок', done: extraHoursTotal >= 40, value: extraHoursTotal, max: 40 },
     { id: 'extra100', group: 'Допы', title: '100 часов допов', desc: 'Суммарно 100 часов подработок', done: extraHoursTotal >= 100, value: extraHoursTotal, max: 100 },
     { id: 'reminder1', group: 'Разное', title: 'Первое напоминание', desc: 'Создано хотя бы одно напоминание', done: hasReminders },
-    { id: 'reminder10', group: 'Разное', title: '10 напоминаний', desc: 'Создано 10 напоминаний', done: reminders.length >= 10, value: reminders.length, max: 10 },
+    { id: 'reminder10', group: 'Разное', title: '10 напоминаний', desc: 'Создано 10 напоминаний', done: rem.length >= 10, value: rem.length, max: 10 },
   );
   return list;
 }
@@ -2383,7 +2467,7 @@ function StatsExtraPage({ extraShifts, history, counters, themeStyle, onBack }) 
   const extraGross = totalExtraHours * hourly * 2; const extraNet = extraGross * 0.86;
 
   const [year, setYear] = useState(new Date().getFullYear()); const [month, setMonth] = useState(new Date().getMonth());
-  const key = `year-{String(month + 1).padStart(2, '0')}`; const monthData = extraShifts[key] || {};
+  const key = `${year}-${String(month + 1).padStart(2, '0')}`; const monthData = extraShifts[key] || {};
   const monthHours = Object.values(monthData).reduce((s, h) => s + (Number(h) || 0), 0);
   const daysInMonth = new Date(year, month + 1, 0).getDate(); const firstDay = new Date(year, month, 1).getDay();
   const cells = []; for (let i = 0; i < firstDay; i++) cells.push(null); for (let d = 1; d <= daysInMonth; d++) cells.push(d);
@@ -2415,39 +2499,101 @@ function StatsExtraPage({ extraShifts, history, counters, themeStyle, onBack }) 
   );
 }
 
+/* ============================================================
+   СРАВНЕНИЕ ПО КАЖДОМУ СЧЁТЧИКУ
+============================================================ */
 function StatsComparePage({ history, monthArchive, counters, themeStyle, onBack }) {
   const [compareRange, setCompareRange] = useState('week');
-  const today = todayKey();
-  const weekKeys = []; for (let i = 0; i < 7; i++) { const d = new Date(); d.setDate(d.getDate() - i); weekKeys.push(d.toISOString().slice(0, 10)); }
-  const week = {}; weekKeys.forEach((k) => { const h = history[k] || {}; Object.entries(h).forEach(([name, val]) => { if (name === '__manual') return; week[name] = (week[name] || 0) + val; }); });
 
-  const prevWeekKeys = []; for (let i = 7; i < 14; i++) { const d = new Date(); d.setDate(d.getDate() - i); prevWeekKeys.push(d.toISOString().slice(0, 10)); }
-  const prevWeekTotal = prevWeekKeys.reduce((s, k) => { const dayObj = history[k] || {}; if (dayObj.__manual) return s; return s + Object.entries(dayObj).reduce((s2, [n, v]) => (n === '__manual' ? s2 : s2 + (Number(v) || 0)), 0); }, 0);
   const prevMonthKey = monthKey(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1));
-  const prevMonthTotal = Object.values(monthArchive[prevMonthKey] || {}).reduce((s, v) => s + (Number(v) || 0), 0);
-  const prevYearTotal = Object.entries(monthArchive).filter(([k]) => k.startsWith(String(new Date().getFullYear() - 1))).reduce((s, [, m]) => s + Object.values(m || {}).reduce((s2, v) => s2 + (Number(v) || 0), 0), 0);
 
-  const curTotal = counters.reduce((s, c) => s + (Number(c.value) || 0), 0);
-  const curWeekTotal = Object.values(week).reduce((s, v) => s + v, 0);
-  const compareData = { week: { label: 'Прошлая неделя', prev: prevWeekTotal, cur: curWeekTotal }, month: { label: 'Прошлый месяц', prev: prevMonthTotal, cur: curTotal }, year: { label: 'Прошлый год', prev: prevYearTotal, cur: curTotal } };
-  const d = compareData[compareRange];
+  const buildComparison = (range) => {
+    const list = [];
+    const safeCounters = Array.isArray(counters) ? counters : [];
+
+    safeCounters.forEach((c) => {
+      if (!c) return;
+      const name = String(c.name || 'Счётчик');
+      const cur = Number(c.value) || 0;
+      let prev = 0;
+      let label = 'Прошлая неделя';
+
+      if (range === 'week') {
+        const prevWeekKeys = [];
+        for (let i = 7; i < 14; i++) {
+          const d = new Date(); d.setDate(d.getDate() - i);
+          prevWeekKeys.push(d.toISOString().slice(0, 10));
+        }
+        prev = prevWeekKeys.reduce((s, k) => {
+          const dayObj = history[k] || {};
+          if (dayObj.__manual) return s;
+          return s + (Number(dayObj[name]) || 0);
+        }, 0);
+        label = 'Прошлая неделя';
+      } else if (range === 'month') {
+        const arch = monthArchive && monthArchive[prevMonthKey] ? monthArchive[prevMonthKey] : {};
+        prev = Number(arch[name]) || 0;
+        label = 'Прошлый месяц';
+      } else {
+        prev = 0;
+        label = 'Прошлый год';
+      }
+
+      list.push({
+        id: c.id != null ? c.id : name,
+        name,
+        color: c.color || '#22d3ee',
+        prev,
+        cur,
+        label,
+      });
+    });
+
+    return list;
+  };
+
+  const data = buildComparison(compareRange);
 
   return (
     <div style={styles.page}>
-      <div style={styles.headerRow}><BackButton onClick={onBack} themeStyle={themeStyle} /><h2 style={{ ...styles.h2, color: themeStyle.text }}>Сравнение</h2></div>
+      <div style={styles.headerRow}>
+        <BackButton onClick={onBack} themeStyle={themeStyle} />
+        <h2 style={{ ...styles.h2, color: themeStyle.text }}>Сравнение</h2>
+      </div>
+
+      <p style={{ color: themeStyle.muted, fontSize: 12, marginBottom: 10 }}>
+        Сравнение идёт отдельно по каждому счётчику: сейчас / прошлый период.
+      </p>
+
       <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-        {['week', 'month', 'year'].map((r) => (
+        {['week', 'month'].map((r) => (
           <button type="button" key={r} style={{ ...styles.addBtn, backgroundColor: compareRange === r ? themeStyle.accent : themeStyle.inputBg, color: compareRange === r ? themeStyle.accentText : themeStyle.text, border: `1px solid ${themeStyle.border}` }} onClick={() => setCompareRange(r)}>
-            {r === 'week' ? 'Неделя' : r === 'month' ? 'Месяц' : 'Год'}
+            {r === 'week' ? 'Неделя' : 'Месяц'}
           </button>
         ))}
       </div>
-      <div style={{ ...themeStyle.counterCard }}>
-        <Row k={d.label} v={`${d.prev}`} themeStyle={themeStyle} />
-        <Row k="Сейчас" v={`${d.cur}`} themeStyle={themeStyle} />
-        <Row k={d.cur >= d.prev ? 'Опережаешь на' : 'Отстаёшь на'} v={`${Math.abs(d.cur - d.prev)}`} bold themeStyle={themeStyle} />
-        <p style={{ color: themeStyle.muted, fontSize: 12, marginTop: 8 }}>{d.cur >= d.prev ? 'Так держать! 💪' : 'Поднажми — ещё есть время догнать!'}</p>
-      </div>
+
+      {data.length === 0 && <p style={{ color: themeStyle.muted }}>Счётчиков пока нет.</p>}
+
+      {data.map((item) => {
+        const diff = item.cur - item.prev;
+        const more = diff >= 0;
+        return (
+          <div key={item.id} style={{ ...themeStyle.counterCard }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <strong style={{ color: themeStyle.text, fontSize: 14 }}>{item.name}</strong>
+              <span style={{ color: more ? '#4ade80' : '#f87171', fontSize: 12, fontWeight: 700 }}>
+                {more ? '+' : ''}{diff}
+              </span>
+            </div>
+            <Row k={item.label} v={String(item.prev)} themeStyle={themeStyle} />
+            <Row k="Сейчас" v={String(item.cur)} themeStyle={themeStyle} />
+            <p style={{ color: themeStyle.muted, fontSize: 12, marginTop: 6, marginBottom: 0 }}>
+              {more ? 'Опережаешь' : 'Отстаёшь'} на {Math.abs(diff)} по «{item.name}».
+            </p>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -2477,7 +2623,7 @@ function StatsExportPage({ counters, extraShifts, history, themeStyle, onBack, s
   const salary = Number(localStorage.getItem('salary') || 1610); const norm = Number(localStorage.getItem('norm') || 174); const hourly = norm > 0 ? salary / norm : 0;
   const extraGross = totalExtraHours * hourly * 2; const extraNet = extraGross * 0.86;
 
-  const buildCountersText = () => { const rows = [['Заявка', 'Значение']]; counters.forEach((c) => rows.push([c.name, `c.value/{c.goal}`])); rows.push(['Дата', today]); return rows.map((r) => r.join(';')).join('\n'); };
+  const buildCountersText = () => { const rows = [['Заявка', 'Значение']]; counters.forEach((c) => rows.push([c.name, `${c.value}/${c.goal}`])); rows.push(['Дата', today]); return rows.map((r) => r.join(';')).join('\n'); };
   const buildExtraText = () => { const rows = [['Месяц', 'День', 'Часы']]; Object.entries(extraShifts).forEach(([mKey, days]) => { if (!days || typeof days !== 'object') return; Object.entries(days).forEach(([d, h]) => rows.push([mKey, d, h])); }); rows.push(['Всего часов', '', totalExtraHours]); rows.push(['На руки (оценка)', '', fmt(extraNet)]); return rows.map((r) => r.join(';')).join('\n'); };
 
   const downloadCSV = (type) => {
@@ -2498,7 +2644,7 @@ function StatsExportPage({ counters, extraShifts, history, themeStyle, onBack, s
     const title = type === 'counters' ? 'Статистика счётчиков' : 'Статистика подработок';
     const content = type === 'counters' ? buildCountersText() : buildExtraText();
     const w = window.open('', '_blank');
-    if (w) { w.document.write(`<html><head><title>title</title></head><body><prestyle="font-family:monospace;font-size:12px">{content}</pre></body></html>`); w.document.close(); w.print(); }
+    if (w) { w.document.write(`<html><head><title>${title}</title></head><body><pre style="font-family:monospace;font-size:12px">${content}</pre></body></html>`); w.document.close(); w.print(); }
   };
 
   return (
@@ -2601,7 +2747,6 @@ function ChangePinPage({ onBack, themeStyle }) {
 ============================================================ */
 function Settings({
   theme, setTheme, themeStyle,
-  counters, history, monthArchive, extraShifts, menuOrder, reminders, checklist,
   showToast,
   notificationsEnabled, setNotificationsEnabled,
   onlyReminders, setOnlyReminders,
@@ -2657,118 +2802,6 @@ function Settings({
 
   const openDownloads = () => {
     if (showToast) showToast('Откройте «Файлы» → «Загрузки» и нажмите A1 WORK.apk');
-  };
-
-  /* ----- бэкап ----- */
-  const [backups, setBackups] = useState([]);
-
-  const refreshBackups = () => {
-    const list = [];
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith('backup_')) {
-          let createdAt = null;
-          try {
-            const raw = localStorage.getItem(k);
-            const obj = raw ? JSON.parse(raw) : null;
-            if (obj && obj.createdAt) createdAt = obj.createdAt;
-          } catch {}
-          list.push({ key: k, date: k.replace('backup_', ''), createdAt });
-        }
-      }
-    } catch {}
-    list.sort((a, b) => {
-      const ta = a.createdAt ? a.createdAt : (new Date(a.date).getTime() ? new Date(a.date).getTime() : 0);
-      const tb = b.createdAt ? b.createdAt : (new Date(b.date).getTime() ? new Date(b.date).getTime() : 0);
-      return tb - ta;
-    });
-    setBackups(list);
-  };
-
-  useEffect(() => { refreshBackups(); }, []);
-
-  const applyRestoredData = (data) => {
-    try {
-      if (data.counters) localStorage.setItem('counters', JSON.stringify(data.counters));
-      if (data.history) localStorage.setItem('history', JSON.stringify(data.history));
-      if (data.monthArchive) localStorage.setItem('monthArchive', JSON.stringify(data.monthArchive));
-      if (data.extraShifts) localStorage.setItem('extraShifts', JSON.stringify(data.extraShifts));
-      if (data.menuOrder) localStorage.setItem('menuOrder', JSON.stringify(data.menuOrder));
-      if (data.reminders) localStorage.setItem('reminders', JSON.stringify(data.reminders));
-      if (data.checklist) localStorage.setItem('checklist', JSON.stringify(data.checklist));
-      if (data.lastMonth) localStorage.setItem('lastMonth', data.lastMonth);
-      if (data.salary) localStorage.setItem('salary', String(data.salary));
-      if (data.theme) localStorage.setItem('theme', data.theme);
-      if (showToast) showToast('Данные восстановлены — перезагрузка…');
-      setTimeout(() => { try { window.location.reload(); } catch {} }, 800);
-    } catch {
-      if (showToast) showToast('Ошибка восстановления');
-    }
-  };
-
-  const createBackupNow = () => {
-    const data = {
-      counters, history, monthArchive, extraShifts, menuOrder, reminders, checklist,
-      lastMonth: localStorage.getItem('lastMonth'),
-      salary: localStorage.getItem('salary'),
-      theme,
-      createdAt: Date.now(),
-    };
-    const json = JSON.stringify(data);
-    const dateKey = todayKey();
-    try { localStorage.setItem('backup_' + dateKey, json); } catch {}
-    try { nativeWriteAppFile('backup_' + dateKey + '.json', json, 'application/json'); } catch {}
-    refreshBackups();
-    if (showToast) showToast('💾 Бэкап создан');
-  };
-
-  const restoreBackup = (key) => {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return;
-      const data = JSON.parse(raw);
-      applyRestoredData(data);
-    } catch {
-      if (showToast) showToast('Ошибка восстановления');
-    }
-  };
-
-  const deleteBackup = (key) => {
-    try { localStorage.removeItem(key); } catch {}
-    refreshBackups();
-    if (showToast) showToast('Бэкап удалён');
-  };
-
-  const restoreFromFile = async () => {
-    try {
-      const res = await nativePickFile('application/json');
-      if (!res) { if (showToast) showToast('Файл не выбран'); return; }
-      const b64 = res.base64 ? res.base64 : (res.data ? res.data : res.value);
-      if (!b64) { if (showToast) showToast('Файл не прочитан'); return; }
-      let text;
-      if (typeof b64 === 'string' && b64.indexOf(',') >= 0) {
-        text = decodeURIComponent(escape(atob(b64.split(',').pop())));
-      } else {
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        text = new TextDecoder('utf-8').decode(bytes);
-      }
-      const data = JSON.parse(text);
-      applyRestoredData(data);
-    } catch {
-      if (showToast) showToast('Ошибка чтения файла');
-    }
-  };
-
-  const fmtBackupTime = (b) => {
-    if (b.createdAt) {
-      try {
-        return new Date(b.createdAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-      } catch {}
-    }
-    return b.date ? b.date : '—';
   };
 
   if (sub === 'security') {
@@ -2839,7 +2872,7 @@ function Settings({
       <div style={{ ...themeStyle.counterCard, marginBottom: 12 }}>
         <strong style={{ color: themeStyle.text }}>☁️ Синхронизация</strong>
         <p style={{ color: themeStyle.muted, fontSize: 12, marginTop: 6, marginBottom: 0 }}>
-          Введи одинаковый код на телефоне и компьютере — данные будут общими.
+          Введи одинаковый код на телефоне и компьютере — данные будут общими. Данные шифруются PIN-кодом.
         </p>
         <input
           style={{ ...styles.input, marginTop: 10, backgroundColor: themeStyle.inputBg, color: themeStyle.text, borderColor: themeStyle.border }}
@@ -2858,46 +2891,6 @@ function Settings({
         {syncStatus ? (
           <p style={{ color: themeStyle.muted, fontSize: 12, marginTop: 8 }}>{syncStatus}</p>
         ) : null}
-      </div>
-
-      {/* --- БЭКАП --- */}
-      <div style={{ ...themeStyle.counterCard, marginBottom: 12 }}>
-        <strong style={{ color: themeStyle.text }}>💾 Бэкап</strong>
-        <p style={{ color: themeStyle.muted, fontSize: 12, marginTop: 6, marginBottom: 0 }}>
-          {backups.length > 0
-            ? <>Последний: <strong style={{ color: themeStyle.text }}>{fmtBackupTime(backups[0])}</strong></>
-            : 'Бэкапов пока нет'}
-        </p>
-
-        <button type="button" style={{ ...styles.addBtn, marginTop: 10, width: '100%', backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={createBackupNow}>
-          💾 Создать бэкап сейчас
-        </button>
-
-        <button type="button" style={{ ...styles.addBtn, marginTop: 8, width: '100%', backgroundColor: themeStyle.btnBg, color: themeStyle.text }} onClick={restoreFromFile}>
-          📂 Восстановить из файла
-        </button>
-
-        {backups.length > 0 && (
-          <div style={{ marginTop: 12 }}>
-            <div style={{ color: themeStyle.muted, fontSize: 12, marginBottom: 6 }}>
-              Локальные бэкапы (хранятся 7 последних):
-            </div>
-            {backups.map((b) => (
-              <div key={b.key} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 0', borderTop: `1px solid ${themeStyle.border}` }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ color: themeStyle.text, fontSize: 13 }}>{fmtBackupTime(b)}</div>
-                  <div style={{ color: themeStyle.muted, fontSize: 11 }}>{b.key}</div>
-                </div>
-                <button type="button" style={{ ...styles.addBtn, padding: '6px 10px', fontSize: 12, backgroundColor: themeStyle.accent, color: themeStyle.accentText }} onClick={() => restoreBackup(b.key)}>
-                  Восстановить
-                </button>
-                <button type="button" style={{ ...styles.addBtn, padding: '6px 10px', fontSize: 12, backgroundColor: themeStyle.btnBg, color: themeStyle.text }} onClick={() => deleteBackup(b.key)}>
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
       <div style={{ ...themeStyle.counterCard, marginBottom: 12 }}>
@@ -3120,4 +3113,3 @@ const lightTheme = {
   progressOuter: { height: 10, backgroundColor: '#e3e6ea', borderRadius: 6, overflow: 'hidden', marginBottom: 10 },
   toggle: { background: '#ffffff', border: '1px solid #e3e6ea', borderRadius: 12, padding: '8px 12px', cursor: 'pointer', fontSize: 14, color: '#16181d' },
 };
-
